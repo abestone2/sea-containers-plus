@@ -218,6 +218,15 @@ function dismiss() {
   hideTip();
   menu.hidePopover();
 }
+// On platforms where contextmenu fires on mouse-down, automatic light dismissal
+// closes a new popover on the matching mouse-up. Dismiss on the next press.
+document.addEventListener("pointerdown", event => {
+  if (!menu.contains(event.target)) dismiss();
+}, true);
+document.addEventListener("focusin", event => {
+  if (menu.matches(":popover-open") && !menu.contains(event.target) && event.target !== anchor) dismiss();
+});
+window.addEventListener("blur", dismiss);
 window.addEventListener("scroll", dismiss);
 window.addEventListener("resize", dismiss);
 
