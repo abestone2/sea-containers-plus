@@ -16,6 +16,22 @@ class LoadHistory {
   }
 }
 
+// Approximate Firefox's selection after a close using the metadata it exposes.
+// Don't wake an unloaded tab or switch to the other half of the same split view.
+function replacementTab(tab, tabs) {
+  const eligible = tabs.filter(other =>
+    other.windowId === tab.windowId && other.id !== tab.id &&
+    !other.hidden && !other.discarded &&
+    !(tab.splitViewId >= 0 && other.splitViewId === tab.splitViewId)
+  );
+  for (const id of [tab.successorTabId, tab.openerTabId]) {
+    const match = eligible.find(other => other.id === id);
+    if (match) return match;
+  }
+  eligible.sort((a, b) => a.index - b.index);
+  return eligible.find(other => other.index > tab.index) || eligible.at(-1);
+}
+
 function isPDF(tab) {
   return /\.pdf$/i.test((tab.url || "").split(/[?#]/, 1)[0]) ||
     /\.pdf(?:$|\s+[-–—]\s+(?:pdf\.js|mozilla firefox)$)/i.test(tab.title?.trim()) ||
@@ -81,4 +97,4 @@ class IconIndex {
   }
 }
 
-if (typeof module !== "undefined") module.exports = {LoadHistory, isPDF, imageData, pageKeys, IconIndex};
+if (typeof module !== "undefined") module.exports = {replacementTab, LoadHistory, isPDF, imageData, pageKeys, IconIndex};

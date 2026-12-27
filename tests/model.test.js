@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {LoadHistory, isPDF, imageData, pageKeys, IconIndex} = require("../model.js");
+const {replacementTab, LoadHistory, isPDF, imageData, pageKeys, IconIndex} = require("../model.js");
 
 test("restored, loaded, discarded, reloaded and new session", () => {
   const history = new LoadHistory();
@@ -60,4 +60,35 @@ test("both cache bounds and replacement accounting", () => {
   assert.deepEqual(index.put("c", {icon: "cc"}), ["a"]);
   assert.deepEqual(index.put("b", {icon: "1234567"}), ["c"]);
   assert.equal(index.bytes, 7);
+});
+
+test("prefer a designated successor, then the opener, then a neighbor", () => {
+  const tabs = [0, 1, 2, 3].map(index => ({index, id: index + 10, windowId: 1}));
+  const [opener, active, right, successor] = tabs;
+  active.successorTabId = successor.id;
+  active.openerTabId = opener.id;
+  assert.equal(replacementTab(active, tabs), successor);
+  successor.discarded = true;
+  assert.equal(replacementTab(active, tabs), opener);
+  delete active.openerTabId;
+  assert.equal(replacementTab(active, tabs), right);
+  assert.equal(replacementTab(right, tabs), active);
+});
+
+test("use Firefox ordering, excluding hidden, unloaded, split partners and other windows", () => {
+  const tabs = [0, 1, 2, 3, 4, 5, 6].map(index =>
+    ({index, id: index, windowId: 1, splitViewId: -1}));
+  const [left, active, hidden, away, partner, sleeping, right] = tabs;
+  hidden.hidden = true;
+  away.windowId = 2;
+  partner.splitViewId = active.splitViewId = 42;
+  sleeping.discarded = true;
+  active.successorTabId = sleeping.id;
+  active.openerTabId = hidden.id;
+  assert.equal(replacementTab(active, tabs.reverse()), right);
+  right.discarded = true;
+  assert.equal(replacementTab(active, tabs), left);
+  left.discarded = true;
+  assert.equal(replacementTab(active, tabs), undefined);
+  assert.equal(replacementTab(active, [active]), undefined);
 });

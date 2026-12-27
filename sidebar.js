@@ -165,7 +165,7 @@ document.addEventListener("contextmenu", event => {
   browser.menus.overrideContext({showDefaults: control.hasAttribute("href")});
   run(async () => {
     await Promise.all([
-      browser.menus.update("unload", {enabled: !tab.active && !tab.discarded}),
+      browser.menus.update("unload", {enabled: !tab.discarded}),
       browser.menus.update("reload", {enabled: !tab.discarded}),
       browser.menus.update("mute", {title: tab.mutedInfo?.muted ? "Unmute Tab" : "Mute Tab"}),
       browser.menus.update("pin", {title: tab.pinned ? "Unpin Tab" : "Pin Tab"})
@@ -184,16 +184,36 @@ browser.menus.onClicked.addListener(info => {
   run(() => tabAction(id, info.menuItemId));
 });
 
+async function unloadTab(id) {
+  // Use a fresh snapshot. Selection or ordering may have changed with the menu open.
+  const tabs = await browser.tabs.query({windowId});
+  const tab = tabs.find(item => item.id === id);
+  if (!tab || tab.discarded) return;
+  if (tab.active) {
+    const next = replacementTab(tab, tabs);
+    if (next) {
+      await browser.tabs.update(next.id, {active: true});
+    } else {
+      await browser.tabs.create({windowId, cookieStoreId: tab.cookieStoreId, active: true});
+    }
+    const original = await browser.tabs.get(id);
+    if (original.windowId !== windowId || original.discarded) return;
+    if (original.active) {
+      notify("The tab is still selected, so Firefox kept it loaded.");
+      return;
+    }
+  }
+  // Firefox may leave the tab loaded even when discard() resolves successfully.
+  await browser.tabs.discard(id);
+  if (!(await browser.tabs.get(id)).discarded) notify("Firefox kept this tab loaded.");
+  await syncTabs();
+}
+
 async function tabAction(id, action) {
+  if (action === "unload") return unloadTab(id);
   const tab = await browser.tabs.get(id);
   if (tab.windowId !== windowId) return;
   switch (action) {
-    case "unload":
-      if (tab.active || tab.discarded) return;
-      await browser.tabs.discard(id);
-      if (!(await browser.tabs.get(id)).discarded) notify("Firefox kept this tab loaded.");
-      await syncTabs();
-      break;
     case "reload": if (!tab.discarded) await browser.tabs.reload(id); break;
     case "mute": await browser.tabs.update(id, {muted: !tab.mutedInfo?.muted}); break;
     case "pin": await browser.tabs.update(id, {pinned: !tab.pinned}); break;

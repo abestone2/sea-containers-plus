@@ -1,3 +1,8 @@
+# 0.13.0 (Sea Containers Plus)
+
+- Enable Unload Tab on the selected tab. Switch to another loaded tab in the window before unloading.
+- Keep unloaded neighbors asleep. Open a new tab in the same container when necessary.
+
 # 0.12.0 (Sea Containers Plus)
 
 - Restore Firefox’s native link menu on tab titles, including the container submenu.
