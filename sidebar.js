@@ -1,523 +1,352 @@
-/**
- * Escapes any occurances of &, ", <, > or / with XML entities.
- *
- * @param {string} str
- *        The string to escape.
- * @return {string} The escaped string.
- */
-function escapeXML(str) {
-  const replacements = {"&": "&amp;", "\"": "&quot;", "'": "&apos;", "<": "&lt;", ">": "&gt;", "/": "&#x2F;"};
-  return String(str).replace(/[&"'<>/]/g, m => replacements[m]);
+"use strict";
+const byId = id => document.getElementById(id);
+const main = byId("sidebarContainer");
+const menu = byId("actions");
+const tip = byId("tip");
+const rows = new Map();
+const groups = new Map();
+const globe = "img/defaultFavicon.svg";
+let sea, windowId, expanded, selected, target, anchor, dragged;
+let messageTimer, tipTimer;
+
+function notify(message) {
+  const box = byId("message");
+  box.textContent = message;
+  box.hidden = false;
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(() => box.hidden = true, 4200);
 }
 
-/**
- * A tagged template function which escapes any XML metacharacters in
- * interpolated values.
- *
- * @param {Array<string>} strings
- *        An array of literal strings extracted from the templates.
- * @param {Array} values
- *        An array of interpolated values extracted from the template.
- * @returns {string}
- *        The result of the escaped values interpolated with the literal
- *        strings.
- */
-function escaped(strings, ...values) {
-  const result = [];
-
-  for (const [i, string] of strings.entries()) {
-    result.push(string);
-    if (i < values.length)
-      result.push(escapeXML(values[i]));
-  }
-
-  return result.join("");
+function run(action) {
+  action().catch(error => notify(error.message || "Firefox could not complete that action."));
 }
 
-function debug() {
-  if (false) {
-    console.log(...arguments);
+function expand(id) {
+  expanded = id;
+  for (const [key, section] of groups) {
+    section.classList.toggle("closed", key !== id);
+    section.querySelector(".toggle").setAttribute("aria-expanded", String(key === id));
   }
 }
 
-const DEFAULT_FAVICON = "/img/defaultFavicon.svg";
-const DEFAULT_LOADING = "chrome://global/skin/icons/loading@2x.png";
+function makeGroup(info) {
+  const section = byId("group").content.firstElementChild.cloneNode(true);
+  const id = info.cookieStoreId;
+  section.dataset.identityIcon = info.icon || "undefined";
+  section.dataset.identityColor = info.color || "";
+  section.querySelector(".container-name").textContent = info.name;
+  section.querySelector(".toggle").onclick = () => expand(expanded === id ? null : id);
+  const add = section.querySelector(".new-tab");
+  add.title = "Open new tab in " + info.name;
+  add.setAttribute("aria-label", add.title);
+  add.onclick = () => run(() => browser.tabs.create({windowId, cookieStoreId: id}));
+  groups.set(id, section);
+  main.append(section);
+}
 
-const tabManager = {
-  currentContainers: [],
-  currentTabs: new Map(),
-  sidebar: null,
-  draggedOver: null,
-  draggingTab: null,
-  loaded: false,
-  showContainersAdvert: false,
-  // fired when context menu is triggered
-  currentContext: null,
+async function rebuildGroups() {
+  const identities = await browser.contextualIdentities.query({});
+  groups.clear();
+  main.replaceChildren();
+  makeGroup({name: "Default", cookieStoreId: "firefox-default"});
+  identities.forEach(makeGroup);
+  await syncTabs();
+}
 
-  init() {
-    this.getContainers();
-    this.loadTabs();
-    this.addListeners();
-  },
+function describe(tab) {
+  switch (sea.state(tab)) {
+    case "pending": return "No load observed this session";
+    case "unloaded": return "Unloaded";
+    default: return tab.status === "loading" ? "Loading" : "Loaded";
+  }
+}
 
-  load() {
-    this.sidebar = document.getElementById("sidebarContainer");
-    const tabItemMenu = document.getElementById("tab-item-menu");
-    document.addEventListener("click", this);
-    tabItemMenu.addEventListener("click", this);
-    this.loaded = true;
-    this.render();
-  },
+function updateImage(row, tab) {
+  const image = row.querySelector("img");
+  const src = isPDF(tab) ? "img/pdf.svg" : imageData(tab.favIconUrl) ? tab.favIconUrl : null;
+  const key = src || tab.url || globe;
+  if (row.imageKey === key) return;
+  row.imageKey = key;
+  function display(value) {
+    if (row.imageKey !== key) return;
+    row.missing = value === globe;
+    image.setAttribute("src", value);
+    if (row.shortcut) row.shortcut.querySelector("img").setAttribute("src", value);
+  }
+  function fallback() {
+    image.onerror = null;
+    display(globe);
+    sea.cached(tab).then(icon => { if (icon) display(icon); }).catch(() => {});
+  }
+  if (src) {
+    image.onerror = fallback;
+    display(src);
+  } else fallback();
+}
 
-  addListeners() {
-    browser.tabs.onActivated.addListener((activated) => {
-      const activeTab = this.getTabById(activated.tabId);
-      if (activeTab) {
-        this.currentTabs.forEach((tabInstance) => {
-          tabInstance.active = false;
-        });
+function updateRow(row, tab) {
+  row.tab = tab;
+  row.classList.toggle("active", tab.active);
+  row.draggable = !tab.pinned;
+  row.dataset.state = sea.state(tab);
+  const name = tab.title || tab.url || "New tab";
+  const title = row.querySelector(".tab-title");
+  if (title.textContent !== name) title.textContent = name;
+  const badge = row.querySelector(".badge");
+  badge.textContent = [tab.pinned && "📌", tab.mutedInfo?.muted ? "🔇" : tab.audible && "🔊"]
+    .filter(Boolean).join("");
+  const icon = row.querySelector(".switch");
+  icon.title = "Switch to " + name;
+  icon.setAttribute("aria-label", icon.title);
+  row.querySelector(".close-tab").setAttribute("aria-label", "Close " + name);
+  const dot = row.querySelector(".indicator");
+  dot.title = describe(tab) + " · Right-click for tab actions";
+  dot.setAttribute("aria-label", dot.title + " · " + name);
+  updateImage(row, tab);
+  if (row.shortcut) {
+    row.shortcut.title = icon.title;
+    row.shortcut.setAttribute("aria-label", icon.title);
+  }
+  if (target === tab.id && menu.matches(":popover-open")) {
+    fillMenu(tab);
+    position(menu, anchor);
+  }
+}
 
-        activeTab.active = true;
+function makeRow(id) {
+  const row = byId("row").content.firstElementChild.cloneNode(true);
+  row.dataset.tabId = id;
+  const dot = row.querySelector(".indicator");
+  const icon = row.querySelector(".switch");
+  // The row is intentionally not a link. A missed close must do nothing.
+  icon.onclick = () => run(() => browser.tabs.update(id, {active: true}));
+  row.querySelector(".close-tab").onclick = () => run(() => browser.tabs.remove(id));
+  row.oncontextmenu = event => {
+    event.preventDefault();
+    if (event.target.closest(".indicator, .switch")) openMenu(row, event.target.closest("button"));
+  };
+  dot.onkeydown = event => {
+    if (["Enter", " ", "ContextMenu"].includes(event.key) || (event.shiftKey && event.key === "F10")) {
+      event.preventDefault();
+      openMenu(row, dot);
+    }
+  };
+  const title = row.querySelector(".tab-title");
+  title.onmouseenter = () => {
+    hideTip();
+    if (title.scrollWidth <= title.clientWidth) return;
+    tipTimer = setTimeout(() => {
+      if (!title.matches(":hover") || menu.matches(":popover-open")) return;
+      tip.textContent = title.textContent;
+      tip.hidden = false;
+      position(tip, title);
+    }, 400);
+  };
+  title.onmouseleave = hideTip;
+  rows.set(id, row);
+  return row;
+}
+
+function hideTip() {
+  clearTimeout(tipTimer);
+  tip.hidden = true;
+}
+
+function position(box, control) {
+  const rect = control.getBoundingClientRect();
+  const width = document.documentElement.clientWidth;
+  box.style.maxWidth = Math.max(0, width - 12) + "px";
+  const height = document.documentElement.clientHeight;
+  box.style.left = Math.max(6, Math.min(rect.right, width - 6) - box.offsetWidth) + "px";
+  const y = rect.bottom + 4 + box.offsetHeight < height - 6 ?
+    rect.bottom + 4 : rect.top - box.offsetHeight - 4;
+  box.style.top = Math.max(6, y) + "px";
+}
+
+function fillMenu(tab) {
+  byId("name").textContent = tab.title || tab.url;
+  const reason = tab.active ? "Switch to another tab before unloading this one." :
+    tab.discarded ? "Click its icon to load it." : "Unloading can lose unsaved work.";
+  byId("details").textContent = describe(tab) + ". " + reason;
+  byId("unload").disabled = tab.active || tab.discarded;
+  byId("reload").disabled = tab.discarded;
+  byId("mute").textContent = tab.mutedInfo?.muted ? "Unmute Tab" : "Mute Tab";
+  byId("pin").textContent = tab.pinned ? "Unpin Tab" : "Pin Tab";
+}
+
+function openMenu(row, control) {
+  hideTip();
+  target = row.tab.id;
+  anchor = control;
+  fillMenu(row.tab);
+  menu.showPopover();
+  position(menu, control);
+  menu.querySelector("button:enabled").focus({preventScroll: true});
+}
+
+menu.onclick = event => {
+  const button = event.target.closest("button");
+  if (!button || button.disabled) return;
+  const id = target;
+  menu.hidePopover();
+  run(async () => {
+    const tab = await browser.tabs.get(id);
+    if (tab.windowId !== windowId) return;
+    switch (button.id) {
+      case "unload":
+        if (tab.active || tab.discarded) return;
+        await browser.tabs.discard(id);
+        if (!(await browser.tabs.get(id)).discarded) notify("Firefox kept this tab loaded.");
+        await syncTabs();
+        break;
+      case "reload": await browser.tabs.reload(id); break;
+      case "mute": await browser.tabs.update(id, {muted: !tab.mutedInfo?.muted}); break;
+      case "pin": await browser.tabs.update(id, {pinned: !tab.pinned}); break;
+    }
+  });
+};
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    hideTip();
+    if (menu.matches(":popover-open")) {
+      menu.hidePopover();
+      anchor?.focus({preventScroll: true});
+    }
+  }
+});
+function dismiss() {
+  hideTip();
+  menu.hidePopover();
+}
+window.addEventListener("scroll", dismiss);
+window.addEventListener("resize", dismiss);
+
+// A restored tab may have painted a globe before a sibling supplied a site icon.
+// Batch cache writes so a startup burst does not repaint every row for every icon.
+let retryTimer;
+function retryMissing(changes) {
+  if (!Object.values(changes).some(change => change.newValue)) return;
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => {
+    for (const row of rows.values()) {
+      if (!row.missing || !/^https?:/.test(row.tab.url)) continue;
+      row.imageKey = null;
+      updateImage(row, row.tab);
+    }
+  }, 150);
+}
+
+let revision = 0;
+async function syncTabs() {
+  const current = ++revision;
+  const tabs = await browser.tabs.query({windowId});
+  if (current !== revision) return;
+  const live = new Set(tabs.map(tab => tab.id));
+  for (const [id, row] of rows) {
+    if (live.has(id)) continue;
+    row.remove();
+    row.shortcut?.remove();
+    rows.delete(id);
+    if (target === id) dismiss();
+  }
+  const counts = new Map();
+  let active;
+  for (const tab of tabs) {
+    const section = groups.get(tab.cookieStoreId);
+    if (!section) continue;
+    const row = rows.get(tab.id) || makeRow(tab.id);
+    updateRow(row, tab);
+    const list = section.querySelector(".tab-container");
+    const index = counts.get(section) || 0;
+    if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
+    counts.set(section, index + 1);
+    if (tab.pinned) {
+      if (!row.shortcut) {
+        const shortcut = row.querySelector(".switch").cloneNode(true);
+        shortcut.onclick = () => {
+          expand(tab.cookieStoreId);
+          row.scrollIntoView({block: "nearest"});
+          row.querySelector(".switch").click();
+        };
+        shortcut.oncontextmenu = e => { e.preventDefault(); openMenu(row, shortcut); };
+        row.shortcut = shortcut;
       }
-    });
-    browser.tabs.onRemoved.addListener((removed) => {
-      const tabInstance = this.getTabById(removed);
-      if (tabInstance) {
-        tabInstance.remove();
-      }
-    });
-/* not sure if I need these yet
-    browser.tabs.onAttached.addListener(refreshTabs);
-    browser.tabs.onDetached.addListener(refreshTabs);
-    browser.tabs.onReplaced.addListener(refreshTabs);
-*/
-    // We could potentially stale check here but it might get out of date
-    // tracking the tabs state in memory might be more performant though
-    const refreshTabs = (tab) => {
-      // In case the user adds more containers (we need events really etc)
-      //this.getContainers();
-      this.loadTabs();
-    };
-    browser.tabs.onCreated.addListener(refreshTabs);
-    // TODO clear these up, also handle pinning here as move is called
-    browser.tabs.onMoved.addListener(refreshTabs);
-    // Once I handle everything this can be removed
-    // This overfires right now but clears up stale tabs
-    browser.tabs.onUpdated.addListener((tabId, update, tab) => {
-      debug("update", tabId, update, tab);
-      const tabInstance = this.getTabById(tabId);
-      if (tabInstance) {
-        tabInstance.update(tab);
-      }
-    });
-  },
-
-  getTabById(id) {
-    return this.currentTabs.get(id);
-  },
-
-  loadTabs() {
-    return browser.tabs.query({
-      windowId: browser.windows.WINDOW_ID_CURRENT
-    }).then((tabs) => {
-      debug('tab', tabs);
-      this.currentTabs = new Map();
-      tabs.forEach((tab) => {
-        this.currentTabs.set(tab.id, this.createTabInstance(tab));
-      });
-
-      return this.renderTabs();
-    });
-  },
-
-  hasContainersSupport() {
-    return browser.contextualIdentities !== undefined;
-  },
-  
-  getContainers() {
-    const defaultContainer = {
-      cookieStoreId: 'firefox-default',
-      name: "Default"
-    };
-    this.currentContainers = [];
-    this.showContainersAdvert = false;
-    if (this.hasContainersSupport()) {
-      browser.contextualIdentities.query({
-      }).then((containers) => {
-        debug('got containers', containers);
-        this.currentContainers = containers;
-        this.currentContainers.unshift(defaultContainer);
-        this.render();
-      });
+      section.querySelector(".pinned-tabs").append(row.shortcut);
     } else {
-      this.showContainersAdvert = true;
-      this.currentContainers.unshift(defaultContainer);
-      this.render();
+      row.shortcut?.remove();
+      row.shortcut = null;
     }
-  },
-
-  toggleAdvert() {
-    const containersAdvertElement = document.getElementById("containersAdvert");
-    containersAdvertElement.hidden = !this.showContainersAdvert;
-  },
-
-  render() {
-    debug('rendering', this.currentContainers, this.currentTabs);
-    if (!this.loaded) {
-      return;
-    }
-    this.toggleAdvert();
-    const fragment = document.createDocumentFragment();
-  
-    this.currentContainers.forEach((container) => {
-      const containerElement = document.createElement("section");
-      containerElement.className = "closed";
-      containerElement.innerHTML = escaped`<div class="container">
-        <div class="usercontext-icon"></div>
-        <div class="container-name">
-          ${container.name}
-        </div>
-        <span class="tab-count"></span>
-        <div class="pinned-tabs"></div>
-        <button class="new-tab" title="Open new ${container.name} tab"></button>
-      </div>`;
-      containerElement.setAttribute("data-identity-icon", container.icon);
-      containerElement.setAttribute("data-identity-color", container.color);
-      containerElement.setAttribute("data-cookie-store-id", container.cookieStoreId);
-      const tabContainerElement = document.createElement("div");
-      tabContainerElement.className = "tab-container";
-      containerElement.appendChild(tabContainerElement);
-
-      fragment.appendChild(containerElement);
-    });
-    this.sidebar.innerHTML = "";
-    this.sidebar.appendChild(fragment);
-  
-    this.renderTabs();
-  },
-
-  containerOpen(sectionElement, toggle) {
-    let isOpen = false;
-    if (!sectionElement.classList.contains("closed")) {
-      isOpen = true;
-    }
-    [...this.sidebar.querySelectorAll("section")].forEach((section) => {
-      section.classList.add("closed");
-    });
-
-    if (!toggle || !isOpen) {
-      sectionElement.classList.remove("closed");
-      if (toggle) {
-        // Lets open the first tab on user click
-        // This was annoying
-        //this.tabActivate(sectionElement.querySelector('.tab-item'));
-      }
-    }
-  },
-
-  menuItemFire(e) {
-    debug("menuitem", e, this.currentContext, e.target.parentNode, e.target.parentNode.parentNode);
-    if (this.currentContext) {
-      switch (e.target.id) {
-        case "pinTab":
-          this.currentContext.pin();
-          break;
-        case "unpinTab":
-          this.currentContext.pin(false);
-          break;
-        case "reloadTab":
-          this.currentContext.reload();
-          break;
-        case "muteTab":
-          this.currentContext.mute();
-          break;
-        case "unmuteTab":
-          this.currentContext.mute(false);
-          break;
-      }
-      this.currentContext = false;
-    }
-  },
-
-  handleEvent(e) {
-    debug("event", e);
-    switch (e.type) {
-      case "click":
-        if (e.target.tagName === "MENUITEM") {
-          this.menuItemFire(e);
-        } else {
-          const sectionElement = e.target.closest("section");
-          if (e.target.tagName === "BUTTON") {
-            browser.tabs.create({
-              cookieStoreId: sectionElement.getAttribute("data-cookie-store-id")
-            });
-            return;
-          }
-          // If middle click is pressed, for some reason firefox doesn't support it locally on the menuitem
-          // https://bugzilla.mozilla.org/show_bug.cgi?id=864096
-          if (e.button === 1) {
-            let tabElement = e.target;
-            tabElement = tabElement.closest(".tab-item");
-            // close tab.
-            browser.tabs.remove(Number(tabElement.dataset.tabId));
-            e.preventDefault();
-            return;
-          }
-          this.containerOpen(sectionElement, true);
-        }
-      case "dragstart":
-        this.draggingTab = e.target;
-        this.draggingTab.classList.add("dragging");
-        e.dataTransfer.setData("text/plain", e.target.id);
-        break;
-      case "dragover":
-        if (this.draggedOver === e.target) {
-          return;
-        }
-        if (this.draggedOver) {
-          this.draggedOver.classList.remove("over");
-        }
-
-        const thisDraggingOverTabElement = e.target.closest(".tab-item");
-        thisDraggingOverTabElement.classList.add("over");
-        this.draggedOver = thisDraggingOverTabElement;
-        break;
-      case "dragend":
-        this.draggingTab.classList.remove("dragging");
-        const tabId = Number(this.draggingTab.getAttribute("data-tab-id"));
-        if (tabId && this.draggedOver) {
-          const draggingOverTabId = Number(this.draggedOver.getAttribute("data-tab-id"));
-          browser.tabs.get(draggingOverTabId).then((draggingOverTab) => {
-            browser.tabs.move(tabId, {
-              index: draggingOverTab.index + 1
-            });
-          });
-        }
-        this.draggingTab = null;
-        this.draggedOver = null;
-        break;
-    }
-  },
-
-  createTabInstance(tab) {
-    return new TabInstance(tab);
-  },
-
-  renderTabs() {
-    const containerTabs = {};
-    const pinnedTabs = {};
-    let activeTab;
-
-    const makeTab = (storage, tabInstance, pinned) => {
-      const cookieStoreId = tabInstance.cookieStoreId;
-      if (!(cookieStoreId in storage)) {
-        storage[cookieStoreId] = document.createDocumentFragment();
-      }
-
-      if (tabInstance.active) {
-        activeTab = tabInstance;
-      }
-      storage[cookieStoreId].appendChild(tabInstance.render());
-    };
-  
-    this.currentTabs.forEach((tabInstance) => {
-      if (tabInstance.pinned) {
-        makeTab(pinnedTabs, tabInstance, true);
-      } else {
-        makeTab(containerTabs, tabInstance);
-      }
-    });
-  
-    [...document.querySelectorAll('section')].forEach((section) => {
-      const tabCountElement = section.querySelector(".tab-count");
-      const tabContainer = section.querySelector(".tab-container");
-      const cookieStoreId = section.getAttribute("data-cookie-store-id");
-      debug("found section", tabContainer, cookieStoreId, section, containerTabs[cookieStoreId]);
-      if (cookieStoreId in containerTabs) {
-        const tabCount = containerTabs[cookieStoreId].childNodes.length;
-        if (tabCount > 0) {
-          section.classList.add("expandable");
-          tabCountElement.innerText = `(${tabCount})`;
-        }
-        tabContainer.innerHTML = "";
-        tabContainer.appendChild(containerTabs[cookieStoreId]);
-      }
-
-      if (cookieStoreId in pinnedTabs) {
-        const pinnedSection = section.querySelector(".pinned-tabs");
-        pinnedSection.innerHTML = "";
-        pinnedSection.appendChild(pinnedTabs[cookieStoreId]);
-      }
-    });
-
-    return activeTab;
+    if (tab.active) active = tab;
   }
+  for (const section of groups.values()) {
+    const count = counts.get(section);
+    section.querySelector(".tab-count").textContent = count ? "(" + count + ")" : "";
+  }
+  if (active && active.id !== selected) {
+    selected = active.id;
+    expand(active.cookieStoreId);
+    rows.get(selected).scrollIntoView({block: "nearest"});
+  } else expand(expanded);
+}
+
+let scheduled = false;
+function refresh() {
+  if (scheduled) return;
+  scheduled = true;
+  requestAnimationFrame(() => {
+    scheduled = false;
+    run(syncTabs);
+  });
+}
+
+main.ondragstart = event => {
+  const row = event.target.closest(".tab-item");
+  if (!row || row.tab.pinned) return;
+  dragged = row;
+  row.classList.add("dragging");
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("text/plain", String(row.tab.id));
+};
+function dropRow(event) {
+  const row = event.target.closest(".tab-item");
+  if (dragged && row && row !== dragged && !row.tab.pinned &&
+      dragged.tab.cookieStoreId === row.tab.cookieStoreId) return row;
+}
+main.ondragover = event => {
+  main.querySelector(".over")?.classList.remove("over");
+  const row = dropRow(event);
+  if (!row) return;
+  event.preventDefault();
+  row.classList.add("over");
+};
+main.ondrop = event => {
+  const row = dropRow(event);
+  if (!row) return;
+  event.preventDefault();
+  const from = dragged.tab, to = row.tab;
+  run(() => browser.tabs.move(from.id, {index: to.index + (from.index > to.index ? 1 : 0)}));
+};
+main.ondragend = () => {
+  dragged?.classList.remove("dragging");
+  main.querySelector(".over")?.classList.remove("over");
+  dragged = null;
 };
 
-
-class TabInstance {
-  constructor(tabData) {
-    this.tabData = tabData;
-    this.cookieStoreId = tabData.cookieStoreId;
+run(async () => {
+  windowId = (await browser.windows.getCurrent()).id;
+  sea = (await browser.runtime.getBackgroundPage()).sea;
+  await sea.initialized;
+  browser.storage.local.onChanged.addListener(retryMissing);
+  for (const event of ["onCreated", "onRemoved", "onMoved", "onAttached", "onDetached", "onActivated"]) {
+    browser.tabs[event].addListener(refresh);
   }
-
-  get pinned() {
-    return this.tabData.pinned;
+  browser.tabs.onUpdated.addListener((id, changes, tab) => {
+    if (tab.windowId !== windowId) return;
+    if (!rows.has(id) || "pinned" in changes || "discarded" in changes) refresh();
+    else updateRow(rows.get(id), tab);
+  });
+  for (const event of ["onCreated", "onRemoved", "onUpdated"]) {
+    browser.contextualIdentities[event].addListener(() => run(rebuildGroups));
   }
-
-  get active() {
-    return this.tabData.active;
-  }
-
-  set active(isActive) {
-    if (isActive !== this.tabData.active) {
-      this.tabData.active = isActive;
-      this.render();
-      if (isActive) {
-        this.scrollIntoView();
-        /* neaten this up to message pass */
-        const sectionElement = this.tabElement.closest("section");
-        tabManager.containerOpen(sectionElement);
-      }
-    }
-    return this.tabData.active;
-  }
-
-  update(tabData) {
-    this.tabData = tabData;
-    this.render();
-  }
-
-  render() {
-    const cookieStoreId = this.tabData.cookieStoreId;
-    const tabElement = document.createElement("a");
-    tabElement.className = "tab-item";
-    tabElement.setAttribute("contextmenu", "tab-item-menu");
-    tabElement.setAttribute("href", this.tabData.url);
-    const pinned = this.tabData.pinned;
-    if (!pinned) {
-      tabElement.setAttribute("draggable", true);
-    }
-    tabElement.setAttribute("data-tab-id", this.tabData.id);
-    // These methods really should move to somewhere else however they rely on state tracking TODO
-    tabElement.addEventListener("dragstart", tabManager);
-    tabElement.addEventListener("dragover", tabManager);
-    tabElement.addEventListener("dragend", tabManager);
-    debug("Found tab", this.tabData);
-    if (this.tabData.active) {
-      tabElement.classList.add("active");
-    }
-    let favIconUrl = DEFAULT_FAVICON;
-    if (this.tabData.status !== "complete") {
-      favIconUrl = DEFAULT_LOADING;
-    } else {
-      if ("favIconUrl" in this.tabData) {
-        favIconUrl = this.tabData.favIconUrl;
-      }
-    }
-    if (pinned) {
-      tabElement.innerHTML = escaped`
-        <img src="${favIconUrl}" class="favicon offpage" title="${this.tabData.title}" />
-      `;
-    } else {
-      tabElement.innerHTML = escaped`
-        <img src="${favIconUrl}" class="offpage" title="${this.tabData.title}" />
-        <div class="tab-title">${this.tabData.title}</div>
-        <button class="close-tab" title="Close tab"></button>`;
-    }
-    if (this.tabData.audible) {
-      tabElement.classList.add("sound-playing");
-    }
-    const muted = this.tabData.mutedInfo.muted;
-    if (muted) {
-      tabElement.classList.add("muted");
-    }
-    const imageElement = tabElement.querySelector("img");
-    imageElement.addEventListener("error", this);
-    imageElement.addEventListener("load", this);
-
-    tabElement.addEventListener("click", this);
-    tabElement.addEventListener("keydown", this);
-    tabElement.addEventListener("contextmenu", this);
-
-    if (this.tabElement) {
-      this.tabElement.replaceWith(tabElement);
-    }
-    this.tabElement = tabElement;
-    return tabElement;
-  }
-
-  handleEvent(e) {
-    debug("tab event", e);
-    switch (e.type) {
-      case "contextmenu":
-        tabManager.currentContext = this;
-        const pinned = this.tabData.pinned;
-        const muted = this.tabData.mutedInfo.muted;
-        document.getElementById("unpinTab").hidden = !pinned;
-        document.getElementById("pinTab").hidden = pinned;
-        document.getElementById("unmuteTab").hidden = !muted;
-        document.getElementById("muteTab").hidden = muted;
-        break;
-      case "error":
-        /* load and error handle missing favicons, about: and WhatsApp have issues here.
-           This causes the app to flicker on rerender... however this indicates a redraw, let's fix how regular that is before anything else like caching
-         */
-        e.target.setAttribute("src", DEFAULT_FAVICON);
-        break;
-      case "load":
-        e.target.classList.remove("offpage");
-        e.target.removeEventListener("load", this);
-        e.target.removeEventListener("error", this);
-        break;
-      case "click":
-        if (e.target.tagName === "BUTTON") {
-          this.tabClose();
-        } else {
-          this.tabActivate();
-        }
-        /* Stop us triggering clicks in the parent section */
-        e.stopPropagation();
-        /* As we are a link element stop loading the tab in a new tab */
-        e.preventDefault();
-        break;
-    }
-  }
-
-  tabClose() {
-    browser.tabs.remove(Number(this.tabData.id));
-  }
-
-  tabActivate() {
-    browser.tabs.update(Number(this.tabData.id), {
-      active: true
-    });
-  }
-
-  scrollIntoView() {
-    this.tabElement.scrollIntoView({block: "end", behavior: "smooth"});
-  }
-
-  /* fired on tab close event. clear up event handlers here */
-  remove() {
-    this.tabElement.remove();
-  }
-
-  reload() {
-    browser.tabs.reload(this.tabData.id);
-  }
-
-  mute(state = true) {
-    browser.tabs.update(this.tabData.id, {muted: state});
-  }
-
-  pin(state = true) {
-    browser.tabs.update(this.tabData.id, {pinned: state});
-  }
-}
-
-tabManager.init();
-
-document.addEventListener("DOMContentLoaded", () => {
-  tabManager.load();
+  await rebuildGroups();
 });

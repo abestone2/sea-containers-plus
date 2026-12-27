@@ -1,33 +1,30 @@
 {
+  "manifest_version": 2,
+  "name": "Sea Containers Plus",
+  "version": "0.11.0",
+  "description": "Group tabs by container, remember favicons locally and unload background tabs.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "{66d7acc4-b91e-4106-bfd3-b1fc48a00782}",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  },
+  "icons": {"400": "sea-containers.png"},
   "sidebar_action": {
-    "default_title": "Sea containers",
+    "default_title": "Sea Containers Plus",
     "default_panel": "sidebar.html",
     "default_icon": "sea-containers.svg"
   },
   "commands": {
     "_execute_sidebar_action": {
-      "suggested_key": {
-        "default": "Ctrl+Comma"
-      },
-      "description": "collapse sidebar"
+      "suggested_key": {"default": "Ctrl+Comma"},
+      "description": "Toggle Sea Containers Plus"
     }
   },
-  "applications": {
-    "gecko": {
-      "strict_min_version": "54.0a2"
-    }
-  },
-  "icons": {
-    "98": "sea-containers.png"
-  },
-  "permissions": [
-    "tabs",
-    "contextualIdentities",
-    "cookies"
-  ],
-  "description": "Container sidebar tab management",
-  "homepage_url": "https://github.com/jonathanKingston/sea-containers",
-  "manifest_version": 2,
-  "name": "Sea Containers",
-  "version": "0.9"
+  "permissions": ["tabs", "contextualIdentities", "cookies", "storage"],
+  "incognito": "not_allowed",
+  "background": {"scripts": ["model.js", "background.js"], "persistent": true},
+  "options_ui": {"page": "options.html"},
+  "content_security_policy": "default-src 'self'; img-src 'self' data:; object-src 'none'"
 }

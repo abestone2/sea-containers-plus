@@ -1,37 +1,48 @@
-<!DOCTYPE html>
-
-<html>
-  <head>
-    <meta charset="utf-8">
-    <link rel="stylesheet" href="sidebar.css"/>
-    <link rel="stylesheet" href="containers.css"/>
-  </head>
-
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Sea Containers Plus</title>
+  <link rel="stylesheet" href="containers.css">
+  <link rel="stylesheet" href="sidebar.css">
+</head>
 <body>
+  <main id="sidebarContainer"></main>
+  <template id="group">
+    <section>
+      <header>
+        <button class="toggle">
+          <span class="usercontext-icon"></span>
+          <span class="container-name"></span>
+          <span class="tab-count"></span>
+        </button>
+        <div class="pinned-tabs"></div>
+        <button class="new-tab">+</button>
+      </header>
+      <div class="tab-container"></div>
+    </section>
+  </template>
+  <template id="row">
+    <div class="tab-item">
+      <button class="switch"><img width="16" height="16" draggable="false" alt=""></button>
+      <span class="tab-title" dir="auto"></span>
+      <span class="badge"></span>
+      <button class="indicator" aria-haspopup="dialog"></button>
+      <button class="close-tab" title="Close tab"></button>
+    </div>
+  </template>
+  <aside id="actions" popover="auto" role="dialog" aria-labelledby="name">
+    <h3 id="name" dir="auto"></h3>
+    <p id="details"></p>
+    <button id="unload">Unload Tab</button>
+    <button id="reload">Reload Tab</button>
+    <button id="mute"></button>
+    <button id="pin"></button>
+    <p id="metrics">Press <kbd>Shift</kbd> + <kbd>Esc</kbd> for memory and CPU by process. Tabs can share a process.</p>
+  </aside>
+  <div id="tip" role="tooltip" hidden></div>
+  <div id="message" role="status" hidden></div>
+  <script src="model.js"></script>
   <script src="sidebar.js"></script>
-  <main id="sidebarContainer">
-  </main>
-  <footer>
-    <a
-      id="containersAdvert"
-      href="https://testpilot.firefox.com/experiments/containers"
-      title="Get containers test pilot experiment"
-      hidden
-      >
-      <h2>Hey, it looks like you don't have Containers</h2>
-      <p>This extension really benefits from having containers installed.</p>
-      <img src="img/onboarding-1.png" />
-    </a>
-  </footer>
-  <menu type="context" id="tab-item-menu">
-    <menuitem id="reloadTab">Reload Tab</menuitem>
-    <menuitem id="muteTab">Mute Tab</menuitem>
-    <menuitem id="unmuteTab">Unmute Tab</menuitem>
-    <hr>
-    <menuitem id="pinTab">Pin Tab</menuitem>
-    <menuitem id="unpinTab">Unpin Tab</menuitem>
-    <hr>
-  </menu>
 </body>
-
 </html>

@@ -1,0 +1,84 @@
+"use strict";
+
+// Firefox knows whether a tab is discarded, but not its history before startup.
+class LoadHistory {
+  seen = new Set();
+
+  observe(tab) {
+    if (!tab.discarded && (tab.active || (tab.url && tab.url !== "about:blank"))) {
+      this.seen.add(tab.id);
+    }
+  }
+
+  state(tab) {
+    if (!tab.discarded) return "loaded";
+    return this.seen.has(tab.id) ? "unloaded" : "pending";
+  }
+}
+
+function isPDF(tab) {
+  return /\.pdf$/i.test((tab.url || "").split(/[?#]/, 1)[0]) ||
+    /\.pdf(?:$|\s+[-–—]\s+(?:pdf\.js|mozilla firefox)$)/i.test(tab.title?.trim()) ||
+    /^data:application\/pdf[;,]/i.test(tab.url) ||
+    /^resource:\/\/pdf\.js\//i.test(tab.favIconUrl);
+}
+
+function imageData(url) {
+  return /^data:image\/(?:png|webp|gif|jpe?g|bmp|x-icon|vnd\.microsoft\.icon|svg\+xml|avif)[;,]/i.test(url);
+}
+
+// Never put raw URLs, titles or search strings in extension storage.
+async function pageKeys(tab) {
+  if (tab.incognito || !/^https?:\/\//i.test(tab.url)) return null;
+  const url = new URL(tab.url);
+  const digest = async value => {
+    const bytes = new TextEncoder().encode(tab.cookieStoreId + " " + value);
+    const hash = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, "0")).join("");
+  };
+  const [page, site] = await Promise.all([
+    digest(url.origin + url.pathname + url.search), digest(url.origin)
+  ]);
+  return {page, site};
+}
+
+class IconIndex {
+  pages = new Map();
+  bytes = 0;
+
+  constructor(limit = 1500, budget = 4 * 1024 * 1024) {
+    this.limit = limit;
+    this.budget = budget;
+  }
+
+  get({page, site}) {
+    const exact = this.pages.get(page);
+    if (exact) return exact.icon;
+    // A different page on this site may be all we have after session restore.
+    let fallback;
+    for (const entry of this.pages.values()) {
+      if (entry.site === site) fallback = entry.icon;
+    }
+    return fallback;
+  }
+
+  put(page, entry) {
+    const old = this.pages.get(page);
+    if (old) {
+      this.bytes -= old.icon.length;
+      this.pages.delete(page);
+    }
+    this.pages.set(page, entry);
+    this.bytes += entry.icon.length;
+    const evicted = [];
+    while (this.pages.size > this.limit || this.bytes > this.budget) {
+      const first = this.pages.keys().next().value;
+      this.bytes -= this.pages.get(first).icon.length;
+      this.pages.delete(first);
+      evicted.push(first);
+    }
+    return evicted;
+  }
+}
+
+if (typeof module !== "undefined") module.exports = {LoadHistory, isPDF, imageData, pageKeys, IconIndex};

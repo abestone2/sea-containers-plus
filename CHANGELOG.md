@@ -1,3 +1,9 @@
+# 0.11.0 (Sea Containers Plus)
+
+- Save local favicons by container and page. Recognize common PDF tabs.
+- Show tab load state and allow background tabs to be unloaded.
+- Separate switching and closing, add title tooltips and replace legacy context menus.
+
 # 0.9
 
 - Fix for default Favicon
