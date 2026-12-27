@@ -1,12 +1,11 @@
 "use strict";
 const byId = id => document.getElementById(id);
 const main = byId("sidebarContainer");
-const menu = byId("actions");
 const tip = byId("tip");
 const rows = new Map();
 const groups = new Map();
 const globe = "img/defaultFavicon.svg";
-let sea, windowId, expanded, selected, target, anchor, dragged;
+let sea, windowId, expanded, selected, dragged;
 let messageTimer, tipTimer;
 
 function notify(message) {
@@ -92,6 +91,9 @@ function updateRow(row, tab) {
   const name = tab.title || tab.url || "New tab";
   const title = row.querySelector(".tab-title");
   if (title.textContent !== name) title.textContent = name;
+  // A real link gives Firefox the URL for Copy Link and the container submenu.
+  if (/^(https?|file|ftp|about):/i.test(tab.url)) title.href = tab.url;
+  else title.removeAttribute("href");
   const badge = row.querySelector(".badge");
   badge.textContent = [tab.pinned && "📌", tab.mutedInfo?.muted ? "🔇" : tab.audible && "🔊"]
     .filter(Boolean).join("");
@@ -100,43 +102,29 @@ function updateRow(row, tab) {
   icon.setAttribute("aria-label", icon.title);
   row.querySelector(".close-tab").setAttribute("aria-label", "Close " + name);
   const dot = row.querySelector(".indicator");
-  dot.title = describe(tab) + " · Right-click for tab actions";
+  dot.title = describe(tab);
   dot.setAttribute("aria-label", dot.title + " · " + name);
   updateImage(row, tab);
   if (row.shortcut) {
     row.shortcut.title = icon.title;
     row.shortcut.setAttribute("aria-label", icon.title);
   }
-  if (target === tab.id && menu.matches(":popover-open")) {
-    fillMenu(tab);
-    position(menu, anchor);
-  }
 }
 
 function makeRow(id) {
   const row = byId("row").content.firstElementChild.cloneNode(true);
   row.dataset.tabId = id;
-  const dot = row.querySelector(".indicator");
   const icon = row.querySelector(".switch");
-  // The row is intentionally not a link. A missed close must do nothing.
   icon.onclick = () => run(() => browser.tabs.update(id, {active: true}));
   row.querySelector(".close-tab").onclick = () => run(() => browser.tabs.remove(id));
-  row.oncontextmenu = event => {
-    event.preventDefault();
-    if (event.target.closest(".indicator, .switch")) openMenu(row, event.target.closest("button"));
-  };
-  dot.onkeydown = event => {
-    if (["Enter", " ", "ContextMenu"].includes(event.key) || (event.shiftKey && event.key === "F10")) {
-      event.preventDefault();
-      openMenu(row, dot);
-    }
-  };
   const title = row.querySelector(".tab-title");
+  // Preserve native link commands, but never navigate the sidebar on a click.
+  title.onclick = title.onauxclick = event => event.preventDefault();
   title.onmouseenter = () => {
     hideTip();
     if (title.scrollWidth <= title.clientWidth) return;
     tipTimer = setTimeout(() => {
-      if (!title.matches(":hover") || menu.matches(":popover-open")) return;
+      if (!title.matches(":hover")) return;
       tip.textContent = title.textContent;
       tip.hidden = false;
       position(tip, title);
@@ -163,72 +151,61 @@ function position(box, control) {
   box.style.top = Math.max(6, y) + "px";
 }
 
-function fillMenu(tab) {
-  byId("name").textContent = tab.title || tab.url;
-  const reason = tab.active ? "Switch to another tab before unloading this one." :
-    tab.discarded ? "Click its icon to load it." : "Unloading can lose unsaved work.";
-  byId("details").textContent = describe(tab) + ". " + reason;
-  byId("unload").disabled = tab.active || tab.discarded;
-  byId("reload").disabled = tab.discarded;
-  byId("mute").textContent = tab.mutedInfo?.muted ? "Unmute Tab" : "Mute Tab";
-  byId("pin").textContent = tab.pinned ? "Unpin Tab" : "Pin Tab";
-}
-
-function openMenu(row, control) {
+// Keep Firefox's own link commands below our actions. Suppress the page
+// context menu on the dot, close button and other non-title areas.
+document.addEventListener("contextmenu", event => {
   hideTip();
-  target = row.tab.id;
-  anchor = control;
-  fillMenu(row.tab);
-  menu.showPopover();
-  position(menu, control);
-  menu.querySelector("button:enabled").focus({preventScroll: true});
-}
-
-menu.onclick = event => {
-  const button = event.target.closest("button");
-  if (!button || button.disabled) return;
-  const id = target;
-  menu.hidePopover();
-  run(async () => {
-    const tab = await browser.tabs.get(id);
-    if (tab.windowId !== windowId) return;
-    switch (button.id) {
-      case "unload":
-        if (tab.active || tab.discarded) return;
-        await browser.tabs.discard(id);
-        if (!(await browser.tabs.get(id)).discarded) notify("Firefox kept this tab loaded.");
-        await syncTabs();
-        break;
-      case "reload": await browser.tabs.reload(id); break;
-      case "mute": await browser.tabs.update(id, {muted: !tab.mutedInfo?.muted}); break;
-      case "pin": await browser.tabs.update(id, {pinned: !tab.pinned}); break;
-    }
-  });
-};
-document.addEventListener("keydown", event => {
-  if (event.key === "Escape") {
-    hideTip();
-    if (menu.matches(":popover-open")) {
-      menu.hidePopover();
-      anchor?.focus({preventScroll: true});
-    }
+  const control = event.target.closest(".tab-title, .pinned-tabs .switch");
+  const id = Number(control?.closest("[data-tab-id]")?.dataset.tabId);
+  const tab = rows.get(id)?.tab;
+  if (!tab) {
+    event.preventDefault();
+    return;
   }
+  browser.menus.overrideContext({showDefaults: control.hasAttribute("href")});
+  run(async () => {
+    await Promise.all([
+      browser.menus.update("unload", {enabled: !tab.active && !tab.discarded}),
+      browser.menus.update("reload", {enabled: !tab.discarded}),
+      browser.menus.update("mute", {title: tab.mutedInfo?.muted ? "Unmute Tab" : "Mute Tab"}),
+      browser.menus.update("pin", {title: tab.pinned ? "Unpin Tab" : "Pin Tab"})
+    ]);
+    await browser.menus.refresh();
+  });
 });
-function dismiss() {
-  hideTip();
-  menu.hidePopover();
+
+browser.menus.onClicked.addListener(info => {
+  // Firefox's active tab can differ from the one represented by this title.
+  // Resolve the actual clicked node, even for duplicate URLs and multiple windows.
+  if (info.viewType !== "sidebar" || info.targetElementId == null) return;
+  const control = browser.menus.getTargetElement(info.targetElementId);
+  const id = Number(control?.closest("[data-tab-id]")?.dataset.tabId);
+  if (!rows.has(id)) return;
+  run(() => tabAction(id, info.menuItemId));
+});
+
+async function tabAction(id, action) {
+  const tab = await browser.tabs.get(id);
+  if (tab.windowId !== windowId) return;
+  switch (action) {
+    case "unload":
+      if (tab.active || tab.discarded) return;
+      await browser.tabs.discard(id);
+      if (!(await browser.tabs.get(id)).discarded) notify("Firefox kept this tab loaded.");
+      await syncTabs();
+      break;
+    case "reload": if (!tab.discarded) await browser.tabs.reload(id); break;
+    case "mute": await browser.tabs.update(id, {muted: !tab.mutedInfo?.muted}); break;
+    case "pin": await browser.tabs.update(id, {pinned: !tab.pinned}); break;
+  }
 }
-// On platforms where contextmenu fires on mouse-down, automatic light dismissal
-// closes a new popover on the matching mouse-up. Dismiss on the next press.
-document.addEventListener("pointerdown", event => {
-  if (!menu.contains(event.target)) dismiss();
-}, true);
-document.addEventListener("focusin", event => {
-  if (menu.matches(":popover-open") && !menu.contains(event.target) && event.target !== anchor) dismiss();
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") hideTip();
 });
-window.addEventListener("blur", dismiss);
-window.addEventListener("scroll", dismiss);
-window.addEventListener("resize", dismiss);
+document.addEventListener("pointerdown", hideTip);
+window.addEventListener("blur", hideTip);
+window.addEventListener("scroll", hideTip);
+window.addEventListener("resize", hideTip);
 
 // A restored tab may have painted a globe before a sibling supplied a site icon.
 // Batch cache writes so a startup burst does not repaint every row for every icon.
@@ -256,7 +233,7 @@ async function syncTabs() {
     row.remove();
     row.shortcut?.remove();
     rows.delete(id);
-    if (target === id) dismiss();
+    hideTip();
   }
   const counts = new Map();
   let active;
@@ -277,7 +254,7 @@ async function syncTabs() {
           row.scrollIntoView({block: "nearest"});
           row.querySelector(".switch").click();
         };
-        shortcut.oncontextmenu = e => { e.preventDefault(); openMenu(row, shortcut); };
+        shortcut.dataset.tabId = tab.id;
         row.shortcut = shortcut;
       }
       section.querySelector(".pinned-tabs").append(row.shortcut);

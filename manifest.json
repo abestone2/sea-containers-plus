@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Sea Containers Plus",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Group tabs by container, remember favicons locally and unload background tabs.",
   "browser_specific_settings": {
     "gecko": {
@@ -22,7 +22,7 @@
       "description": "Toggle Sea Containers Plus"
     }
   },
-  "permissions": ["tabs", "contextualIdentities", "cookies", "storage"],
+  "permissions": ["tabs", "contextualIdentities", "cookies", "storage", "menus", "menus.overrideContext"],
   "incognito": "not_allowed",
   "background": {"scripts": ["model.js", "background.js"], "persistent": true},
   "options_ui": {"page": "options.html"},

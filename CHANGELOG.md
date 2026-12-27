@@ -1,3 +1,9 @@
+# 0.12.0 (Sea Containers Plus)
+
+- Restore Firefox’s native link menu on tab titles, including the container submenu.
+- Put Unload, Reload, Mute and Pin in the same menu. Remove the task manager tip.
+- Use a small, noninteractive status dot beside the close button.
+
 # 0.11.0 (Sea Containers Plus)
 
 - Save local favicons by container and page. Recognize common PDF tabs.

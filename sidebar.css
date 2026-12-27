@@ -43,7 +43,7 @@ header button:focus-visible { outline-color: white; }
 
 .tab-item {
   display: grid;
-  grid-template-columns: 26px minmax(0, 1fr) auto 24px 26px;
+  grid-template-columns: 26px minmax(0, 1fr) auto 8px 26px;
   align-items: center;
   gap: 2px;
   background: #fafbfc;
@@ -62,24 +62,24 @@ header button:focus-visible { outline-color: white; }
   height: 25px;
   min-width: 24px;
 }
-.tab-item .switch:hover, .indicator:hover, .pinned-tabs button:hover {
+.tab-item .switch:hover, .pinned-tabs button:hover {
   background: #d0e6ff;
   box-shadow: inset 0 0 0 1.5px #1460af;
 }
 .switch img { pointer-events: none; }
-.tab-title { line-height: 1.5; cursor: default; }
+.tab-title { line-height: 1.5; cursor: default; color: inherit; text-decoration: none; }
 .badge { font-size: 10px; color: #526373; }
-.indicator { cursor: context-menu; }
-.indicator::before {
-  content: "";
-  width: 10px;
-  height: 10px;
+.tab-title:focus-visible { outline: 2px solid #1978cf; }
+.indicator {
+  justify-self: center;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   border: 1px solid #0004;
   background: #18a667;
 }
-[data-state="unloaded"] .indicator::before { background: #ffca28; }
-[data-state="pending"] .indicator::before { background: #e44248; }
+[data-state="unloaded"] .indicator { background: #ffca28; }
+[data-state="pending"] .indicator { background: #e44248; }
 .close-tab { position: relative; color: #465461; }
 .close-tab::before, .close-tab::after {
   content: "";
@@ -94,7 +94,7 @@ header button:focus-visible { outline-color: white; }
 .close-tab:hover { background: #be2332; color: white; }
 .close-tab:active { background: #911525; }
 
-#actions, #tip, #message {
+#tip, #message {
   position: fixed;
   inset: auto;
   margin: 0;
@@ -106,23 +106,11 @@ header button:focus-visible { outline-color: white; }
   box-shadow: 0 3px 12px #15253436;
   overflow-wrap: anywhere;
 }
-#actions {
-  width: min(264px, 100vw - 12px);
-  max-height: calc(100vh - 12px);
-  overflow-y: auto;
-}
-#name { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; margin: 2px 4px; font-size: 1em; max-height: 3.6em; line-height: 1.2; overflow: hidden; }
-#details, #metrics { font-size: .92em; line-height: 1.4; color: #475a6b; margin: 5px 4px 8px; }
-#metrics { padding-top: 8px; border-top: 1px solid #ccd4dc; margin-bottom: 2px; }
-#actions button { display: block; width: 100%; padding: 6px; text-align: left; }
-#actions button:enabled:hover { background: #e0eefe; }
-#actions button:disabled { opacity: .55; cursor: default; }
-#unload:enabled { font-weight: 600; color: #0756a3; }
 #tip, #message { max-width: calc(100vw - 12px); pointer-events: none; }
 #tip { background: #152534; color: white; line-height: 1.4; border: 0; }
 #message { bottom: 6px; left: 6px; }
 @media (forced-colors: active) {
-  .indicator::before { forced-color-adjust: none; }
+  .indicator { forced-color-adjust: none; }
   .close-tab::before, .close-tab::after { background: ButtonText; }
 }
 #tip { max-height: calc(100vh - 12px); overflow: hidden; }

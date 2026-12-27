@@ -25,21 +25,12 @@
   <template id="row">
     <div class="tab-item">
       <button class="switch"><img width="16" height="16" draggable="false" alt=""></button>
-      <span class="tab-title" dir="auto"></span>
+      <a class="tab-title" dir="auto" draggable="false" tabindex="0"></a>
       <span class="badge"></span>
-      <button class="indicator" aria-haspopup="dialog"></button>
+      <span class="indicator" role="img"></span>
       <button class="close-tab" title="Close tab"></button>
     </div>
   </template>
-  <aside id="actions" popover="manual" role="dialog" aria-labelledby="name">
-    <h3 id="name" dir="auto"></h3>
-    <p id="details"></p>
-    <button id="unload">Unload Tab</button>
-    <button id="reload">Reload Tab</button>
-    <button id="mute"></button>
-    <button id="pin"></button>
-    <p id="metrics">Press <kbd>Shift</kbd> + <kbd>Esc</kbd> for memory and CPU by process. Tabs can share a process.</p>
-  </aside>
   <div id="tip" role="tooltip" hidden></div>
   <div id="message" role="status" hidden></div>
   <script src="model.js"></script>

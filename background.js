@@ -85,3 +85,13 @@ window.sea = {
     warning = "";
   }
 };
+
+// Register once across windows. Only the sidebar can add these to a menu.
+for (const [id, title] of Object.entries({
+  unload: "Unload Tab", reload: "Reload Tab", mute: "Mute Tab", pin: "Pin Tab"
+})) {
+  browser.menus.create({
+    id, title, contexts: ["link", "page"], viewTypes: ["sidebar"],
+    documentUrlPatterns: [browser.runtime.getURL("sidebar.html")]
+  });
+}
