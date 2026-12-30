@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Sea Containers Plus",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Group tabs by container, remember favicons locally and unload tabs.",
   "browser_specific_settings": {
     "gecko": {

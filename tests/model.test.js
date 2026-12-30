@@ -92,3 +92,14 @@ test("use Firefox ordering, excluding hidden, unloaded, split partners and other
   assert.equal(replacementTab(active, tabs), undefined);
   assert.equal(replacementTab(active, [active]), undefined);
 });
+
+test("custom sites share an exact hostname across containers and exclude PDFs", () => {
+  const {customHost} = require("../model.js");
+  const url = "https://Example.org:8443/a?b";
+  assert.equal(customHost({url, cookieStoreId: "personal"}), "example.org");
+  assert.equal(customHost({url:"http://example.org/b", discarded:true}), "example.org");
+  assert.equal(customHost({url:"https://www.example.org/"}), "www.example.org");
+  assert.equal(customHost({url, incognito:true}), "");
+  for (const value of ["about:home", "file:///test", "https://example.org/a.pdf", "invalid"])
+    assert.equal(customHost({url:value}), "");
+});

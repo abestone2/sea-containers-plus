@@ -60,9 +60,78 @@ function describe(tab) {
   }
 }
 
+// Store only the small rendered PNG and the explicitly chosen hostname.
+const customPrefix = "custom:";
+const customIcons = new Map();
+const picker = byId("picker");
+const fileInput = byId("file");
+
+function chooseIcon(host) {
+  byId("hostname").textContent = host;
+  byId("fileError").textContent = "";
+  fileInput.value = "";
+  picker.showModal();
+}
+
+async function renderIcon(file) {
+  if (file.size > 5 * 1024 * 1024) throw new Error("Choose an image under 5 MB.");
+  const reader = new FileReader();
+  const image = new Image();
+  try {
+    image.src = await new Promise((resolve, reject) => {
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    await image.decode();
+  } catch {
+    throw new Error("Couldn’t read this image. Try a PNG file.");
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 32;
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingQuality = "high";
+  const scale = 32 / Math.max(image.naturalWidth, image.naturalHeight);
+  const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+  ctx.drawImage(image, (32 - w) / 2, (32 - h) / 2, w, h);
+  return canvas.toDataURL("image/png");
+}
+
+fileInput.onchange = async () => {
+  const file = fileInput.files[0];
+  if (!file) return;
+  const host = byId("hostname").textContent;
+  try {
+    const icon = await renderIcon(file);
+    if (!picker.open || fileInput.files[0] !== file) return;
+    await browser.storage.local.set({[customPrefix + host]: icon});
+    picker.close();
+  } catch (error) {
+    if (fileInput.files[0] !== file) return;
+    fileInput.value = "";
+    byId("fileError").textContent = error.message || "Couldn’t save this icon.";
+  }
+};
+
+function customChanges(changes) {
+  const hosts = new Set();
+  for (const [key, change] of Object.entries(changes)) {
+    if (!key.startsWith(customPrefix)) continue;
+    const host = key.slice(customPrefix.length);
+    if (change.newValue) customIcons.set(host, change.newValue);
+    else customIcons.delete(host);
+    hosts.add(host);
+  }
+  if (!hosts.size) return;
+  for (const row of rows.values()) {
+    if (hosts.has(customHost(row.tab))) updateImage(row, row.tab);
+  }
+}
+
 function updateImage(row, tab) {
   const image = row.querySelector("img");
-  const src = isPDF(tab) ? "img/pdf.svg" : imageData(tab.favIconUrl) ? tab.favIconUrl : null;
+  const src = customIcons.get(customHost(tab)) ||
+    (isPDF(tab) ? "img/pdf.svg" : imageData(tab.favIconUrl) ? tab.favIconUrl : null);
   const key = src || tab.url || globe;
   if (row.imageKey === key) return;
   row.imageKey = key;
@@ -162,9 +231,13 @@ document.addEventListener("contextmenu", event => {
     event.preventDefault();
     return;
   }
+  const host = customHost(tab);
+  control.menuHost = host;
   browser.menus.overrideContext({showDefaults: control.hasAttribute("href")});
   run(async () => {
     await Promise.all([
+      browser.menus.update("setIcon", {enabled: !!host}),
+      browser.menus.update("removeIcon", {enabled: customIcons.has(host)}),
       browser.menus.update("unload", {enabled: !tab.discarded}),
       browser.menus.update("reload", {enabled: !tab.discarded}),
       browser.menus.update("mute", {title: tab.mutedInfo?.muted ? "Unmute Tab" : "Mute Tab"}),
@@ -181,6 +254,13 @@ browser.menus.onClicked.addListener(info => {
   const control = browser.menus.getTargetElement(info.targetElementId);
   const id = Number(control?.closest("[data-tab-id]")?.dataset.tabId);
   if (!rows.has(id)) return;
+  if (info.menuItemId === "setIcon" || info.menuItemId === "removeIcon") {
+    const host = control.menuHost;
+    if (!host || host !== customHost(rows.get(id).tab)) return;
+    if (info.menuItemId === "setIcon") chooseIcon(host);
+    else run(() => browser.storage.local.remove(customPrefix + host));
+    return;
+  }
   run(() => tabAction(id, info.menuItemId));
 });
 
@@ -342,6 +422,14 @@ run(async () => {
   windowId = (await browser.windows.getCurrent()).id;
   sea = (await browser.runtime.getBackgroundPage()).sea;
   await sea.initialized;
+  browser.storage.local.onChanged.addListener(customChanges);
+  try {
+    const keys = await browser.storage.local.getKeys();
+    const saved = await browser.storage.local.get(keys.filter(key => key.startsWith(customPrefix)));
+    for (const [key, icon] of Object.entries(saved)) customIcons.set(key.slice(customPrefix.length), icon);
+  } catch {
+    notify("Couldn’t load custom favicons. Check extension storage.");
+  }
   browser.storage.local.onChanged.addListener(retryMissing);
   for (const event of ["onCreated", "onRemoved", "onMoved", "onAttached", "onDetached", "onActivated"]) {
     browser.tabs[event].addListener(refresh);

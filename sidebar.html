@@ -8,6 +8,13 @@
 </head>
 <body>
   <main id="sidebarContainer"></main>
+  <dialog id="picker" aria-labelledby="pickerTitle">
+    <strong id="pickerTitle">Set Custom Favicon</strong>
+    <p>Use an image for <b id="hostname"></b> in all containers. PDFs keep their own icon.</p>
+    <input id="file" type="file" accept="image/*,.ico" aria-label="Choose favicon">
+    <p role="alert" id="fileError"></p>
+    <form method="dialog"><button>Cancel</button></form>
+  </dialog>
   <template id="group">
     <section>
       <header>

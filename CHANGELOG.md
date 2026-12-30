@@ -1,3 +1,8 @@
+# 0.14.0 (Sea Containers Plus)
+
+- Set, replace or remove a custom favicon from a tab title’s context menu.
+- Keep these local preferences across restarts and automatic cache clears.
+
 # 0.13.0 (Sea Containers Plus)
 
 - Enable Unload Tab on the selected tab. Switch to another loaded tab in the window before unloading.

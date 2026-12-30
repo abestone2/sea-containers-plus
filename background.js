@@ -81,14 +81,16 @@ window.sea = {
     latest.clear();
     icons.pages.clear();
     icons.bytes = 0;
-    await browser.storage.local.clear();
+    const keys = await browser.storage.local.getKeys();
+    await browser.storage.local.remove(keys.filter(key => key.startsWith(prefix)));
     warning = "";
   }
 };
 
 // Register once across windows. Only the sidebar can add these to a menu.
 for (const [id, title] of Object.entries({
-  unload: "Unload Tab", reload: "Reload Tab", mute: "Mute Tab", pin: "Pin Tab"
+  unload: "Unload Tab", reload: "Reload Tab", mute: "Mute Tab", pin: "Pin Tab",
+  setIcon: "Set Custom Favicon…", removeIcon: "Remove Custom Favicon"
 })) {
   browser.menus.create({
     id, title, contexts: ["link", "page"], viewTypes: ["sidebar"],

@@ -97,4 +97,15 @@ class IconIndex {
   }
 }
 
-if (typeof module !== "undefined") module.exports = {replacementTab, LoadHistory, isPDF, imageData, pageKeys, IconIndex};
+if (typeof module !== "undefined") module.exports = {customHost, replacementTab, LoadHistory, isPDF, imageData, pageKeys, IconIndex};
+
+// Deliberate preferences are shared between containers, unlike the browsing cache.
+function customHost(tab) {
+  if (tab.incognito || isPDF(tab)) return "";
+  try {
+    const url = new URL(tab.url);
+    return ["http:", "https:"].includes(url.protocol) ? url.hostname : "";
+  } catch {
+    return "";
+  }
+}

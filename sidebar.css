@@ -114,3 +114,17 @@ header button:focus-visible { outline-color: white; }
   .close-tab::before, .close-tab::after { background: ButtonText; }
 }
 #tip { max-height: calc(100vh - 12px); overflow: hidden; }
+
+#picker {
+  width: min(21rem, 94vw);
+  color: CanvasText;
+  background: Canvas;
+  border: 0;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+#picker::backdrop { background: #0006; }
+#file { width: 100%; }
+#picker form { text-align: right; }
+#picker button { padding: 4px 10px; border: 1px solid GrayText; }
+#picker button:hover { background: Highlight; color: HighlightText; }

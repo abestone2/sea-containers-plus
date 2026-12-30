@@ -7,7 +7,7 @@
   document.getElementById("clear").onclick = async () => {
     try {
       await sea.clear();
-      status.textContent = "Saved icons cleared.";
+      status.textContent = "Automatic cache cleared. Custom icons were kept.";
     } catch {
       status.textContent = "Firefox could not clear the cache.";
     }
